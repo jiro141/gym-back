@@ -2,7 +2,7 @@ const express = require("express");
 const cors = require("cors");
 const bodyParser = require("body-parser"); // Aunque Express tiene su propio middleware JSON, es válido mantener esto si se usan otras configuraciones.
 const sequelize = require("./config/database");
-
+const { startWebSocketServer } = require("./ws/websocketServer");
 // Rutas
 const userRoutes = require("./routes/userRoutes");
 const clientRoutes = require("./routes/clientRoutes");
@@ -15,6 +15,7 @@ const fingerprintRoutes = require("./routes/fingerprintRoutes");
 const app = express();
 const PORT = process.env.PORT || 5000;
 const base64 = require("base-64");
+startWebSocketServer();
 
 // Inicialización del cron job (por ejemplo, para resetear asistencia)
 require("./jobs/resetAttendance");
@@ -38,7 +39,7 @@ app.use("/api/clients", clientRoutes);
 app.use("/api/attendance", attendanceRoutes);
 app.use("/api/payments", paymentRoutes); // Rutas para CRUD de pagos
 app.use("/api/total-payments", totalPaymentRoutes);
-app.use("/api/rutinas", rutinasRoutes); 
+app.use("/api/rutinas", rutinasRoutes);
 
 // Sincronización con la base de datos y lanzamiento del servidor
 sequelize
