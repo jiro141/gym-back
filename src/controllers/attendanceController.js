@@ -1,17 +1,24 @@
 const Client = require("../models/client");
-const Attendance = require("../models/attendance"); // Importa el modelo Attendance ya definido
+const Attendance = require("../models/attendance");
 const { Sequelize } = require("sequelize");
-const faceapi = require("face-api.js");
-const canvas = require("canvas");
-const path = require("path");
 const { log } = require("console");
+const { sendExpiredMembershipAlert } = require("../services/telegramService");
 
-// Integración de `canvas` con `face-api.js` para su uso en Node.js
-faceapi.env.monkeyPatch({
-  Canvas: canvas.Canvas,
-  Image: canvas.Image,
-  ImageData: canvas.ImageData,
-});
+let faceapi, canvas;
+
+// Cargar módulos solo cuando se necesitan
+function getFaceApi() {
+  if (!faceapi) {
+    faceapi = require("face-api.js");
+    canvas = require("canvas");
+    faceapi.env.monkeyPatch({
+      Canvas: canvas.Canvas,
+      Image: canvas.Image,
+      ImageData: canvas.ImageData,
+    });
+  }
+  return faceapi;
+}
 
 // Función para convertir descriptor array a JSON
 function descriptorToJson(descriptorArray) {
@@ -29,6 +36,7 @@ function jsonToDescriptor(json) {
 
 // Cargar imágenes etiquetadas y crear descriptores en JSON
 async function loadLabeledImages() {
+  const api = getFaceApi();
   const clients = await Client.findAll({
     where: {
       fingerprintData: { [Sequelize.Op.not]: null },
@@ -79,7 +87,7 @@ async function loadLabeledImages() {
           return null;
         }
 
-        return new faceapi.LabeledFaceDescriptors(client.idNumber, [
+        return new api.LabeledFaceDescriptors(client.idNumber, [
           storedDescriptor,
         ]);
       } catch (error) {
@@ -116,7 +124,7 @@ exports.markAttendance = async (req, res) => {
           .json({ error: "No labeled descriptors found for comparison" });
       }
 
-      const faceMatcher = new faceapi.FaceMatcher(labeledDescriptors, 0.7);
+      const faceMatcher = new api.FaceMatcher(labeledDescriptors, 0.7);
 
       // Validar que fingerprintData es un array con la longitud adecuada (suponiendo 128)
       if (!Array.isArray(fingerprintData) || fingerprintData.length !== 128) {
@@ -143,6 +151,14 @@ exports.markAttendance = async (req, res) => {
           "Cliente encontrado por comparación de fingerprintData:",
           client ? client.idNumber : null
         );
+
+        if (client && client.isExpired) {
+          console.log(`Membresía vencida para cliente ${client.idNumber}`);
+          console.log(`isExpired: ${client.isExpired}, expirationDate: ${client.expirationDate}`);
+          sendExpiredMembershipAlert(client).then(result => {
+            console.log(`Telegram alert sent: ${result}`);
+          });
+        }
       }
 
       if (!client) {
@@ -159,6 +175,14 @@ exports.markAttendance = async (req, res) => {
 
       if (!client) {
         return res.status(404).json({ error: "Client not found by idNumber" });
+      }
+
+      if (client.isExpired) {
+        console.log(`Membresía vencida para cliente ${client.idNumber}`);
+        console.log(`isExpired: ${client.isExpired}, expirationDate: ${client.expirationDate}`);
+        sendExpiredMembershipAlert(client).then(result => {
+          console.log(`Telegram alert sent: ${result}`);
+        });
       }
     } else {
       return res

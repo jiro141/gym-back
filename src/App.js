@@ -16,6 +16,8 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 const base64 = require("base-64");
 
+const telegramService = require("./services/telegramService");
+
 // Inicialización del cron job (por ejemplo, para resetear asistencia)
 require("./jobs/resetAttendance");
 
@@ -31,6 +33,61 @@ global.atob = function (encodedString) {
 // Middleware de CORS y Body Parser
 app.use(cors());
 app.use(bodyParser.json());
+
+// Endpoint para agregar chat ID de Telegram
+app.get("/api/telegram/set-chat-id", async (req, res) => {
+  try {
+    const { token } = req.query;
+    if (token !== "8648747920:AAFclvbLj7eVsZPClLjK-E9RWJOAFTwcZZs") {
+      return res.status(401).json({ error: "Token inválido" });
+    }
+
+    const response = await fetch(
+      `${telegramService.TELEGRAM_API}/getUpdates`
+    );
+    const data = await response.json();
+
+    if (data.result && data.result.length > 0) {
+      const chatId = data.result[0].message.chat.id;
+      telegramService.addChatId(chatId);
+      return res.json({ 
+        success: true, 
+        chatId,
+        message: "Chat ID agregado.",
+        allChatIds: telegramService.getChatIds()
+      });
+    }
+
+    res.json({ 
+      success: false, 
+      message: "No se encontró chat ID. Envía un mensaje al bot @ferreirafitnessbot primero." 
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Agregar chat ID manualmente
+app.post("/api/telegram/chat-id", (req, res) => {
+  const { chatId } = req.body;
+  if (!chatId) {
+    return res.status(400).json({ error: "chatId requerido" });
+  }
+  telegramService.addChatId(chatId);
+  res.json({ success: true, allChatIds: telegramService.getChatIds() });
+});
+
+// Obtener todos los chat IDs
+app.get("/api/telegram/chat-ids", (req, res) => {
+  res.json({ chatIds: telegramService.getChatIds() });
+});
+
+// Eliminar un chat ID
+app.delete("/api/telegram/chat-id/:chatId", (req, res) => {
+  const { chatId } = req.params;
+  telegramService.removeChatId(parseInt(chatId));
+  res.json({ success: true, allChatIds: telegramService.getChatIds() });
+});
 
 // Rutas API
 app.use("/api/users", userRoutes);
